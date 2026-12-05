@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travel guide checker · HowWeSeeIt</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #f7f3eb; color: #302d27; font: 1rem/1.55 system-ui, sans-serif }
+main { max-width: 54rem; margin: auto; padding: 2rem clamp(1rem, 5vw, 3rem) 4rem }
+header { border-top: 5px solid #783323; padding-top: .75rem }
+.brand { font-weight: 750; color: #783323; letter-spacing: .04em }
+h1, h2 { font-family: Georgia, serif; line-height: 1.15 }
+h1 { font-size: clamp(2.4rem, 7vw, 4rem); margin: 1.6rem 0 .6rem }
+h2 { font-size: 1.55rem; margin-bottom: .4rem }
+section { border-top: 1px solid #beb5a5; margin-top: 2rem }
+textarea { width: 100%; padding: .85rem; border: 1px solid #827867; border-radius: .3rem; background: #fffdf8; font: .95rem/1.6 monospace; resize: vertical }
+.actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .6rem }
+button { padding: .65rem 1rem; border: 1px solid #783323; border-radius: .25rem; background: #783323; color: white; font: inherit; font-weight: 650; cursor: pointer }
+button + button { background: transparent; color: #783323 }
+:focus-visible { outline: 3px solid #226187; outline-offset: 3px }
+ol { padding-left: 0; list-style: none }
+li { border-left: 4px solid #42664a; background: #fffdf8; margin: .75rem 0; padding: .7rem 1rem; overflow-wrap: anywhere }
+li.review { border-color: #a24922 }
+li span { display: block }
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">HowWeSeeIt</div><h1>Travel guide checker</h1>
+<p>Find itinerary stops that need a second look before publication. An editor still needs to verify business hours with the venue.</p></header>
+<section>
+<h2><label for="stops">Itinerary stops</label></h2>
+<p id="format">Paste five columns from a spreadsheet, one tab-separated row per stop, without a header. Keep empty cells in place.</p>
+<p id="fields"><strong>Place name · Street address · Hours · Source URL · Date last checked</strong><br>Use a full HTTP or HTTPS URL and a date in YYYY-MM-DD format.</p>
+<textarea id="stops" rows="6" spellcheck="false" aria-describedby="format fields"></textarea>
+<div class="actions"><button id="check">Check itinerary</button><button id="sample">Try sample itinerary</button></div>
+<p>The sample contains three fictional stops.</p>
+</section>
+<section><h2 id="heading">Review results</h2><p id="summary" role="status">Paste an itinerary or try the sample to begin.</p><ol id="results"></ol></section>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const stops = byId('stops');
+const results = byId('results');
+const day = 86400000;
+const fields = ['place name', 'street address', 'hours', 'source URL', 'date last checked'];
+
+function todayStamp() {
+  const now = new Date();
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function validSource(value) {
+  if (!/^https?:\/\/[^/\\?#\s]/i.test(value) || /[\s\\]/.test(value)) return false;
+  try {
+    return Boolean(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function inspect(cells, today) {
+  const issues = [];
+  if (cells.length !== fields.length) issues.push('Expected five tab-separated columns.');
+  fields.forEach((field, i) => {
+    if (!cells[i]) issues.push('Missing ' + field + '.');
+  });
+  const source = cells[3];
+  const date = cells[4];
+  if (source && !validSource(source)) issues.push('Invalid source URL. Use a full HTTP or HTTPS address.');
+  if (date) {
+    const stamp = Date.parse(date + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(stamp) ||
+        new Date(stamp).toISOString().slice(0, 10) !== date) {
+      issues.push('Invalid check date. Use a calendar date in YYYY-MM-DD format.');
+    } else {
+      const age = (today - stamp) / day;
+      if (age < 0) issues.push('Check date is in the future.');
+      if (age > 90) issues.push('Last checked ' + age + ' days ago. Review is overdue.');
+    }
+  }
+  return issues;
+}
+
+function check() {
+  results.replaceChildren();
+  const today = todayStamp();
+  let total = 0;
+  let flagged = 0;
+  stops.value.split(/\r\n|\n|\r/).forEach((line, index) => {
+    if (!line.trim() && !line.includes('\t')) return;
+    const cells = line.split('\t').map(cell => cell.trim());
+    const issues = inspect(cells, today);
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    const detail = document.createElement('span');
+    title.textContent = 'Row ' + (index + 1) + ' · ' + (cells[0] || 'Unnamed stop');
+    detail.textContent = issues.length ? 'Needs review. ' + issues.join(' ') : 'No flags.';
+    if (issues.length) {
+      flagged++;
+      item.className = 'review';
+    }
+    item.append(title, detail);
+    results.append(item);
+    total++;
+  });
+  byId('summary').textContent = total
+    ? total + (total === 1 ? ' stop checked' : ' stops checked') + ' · ' + flagged + ' flagged for review'
+    : 'Paste at least one stop or try the fictional sample.';
+}
+
+byId('check').addEventListener('click', check);
+stops.addEventListener('input', () => {
+  results.replaceChildren();
+  byId('heading').textContent = 'Review results';
+  byId('summary').textContent = 'Select Check itinerary to review these rows.';
+});
+byId('sample').addEventListener('click', () => {
+  const today = todayStamp();
+  const iso = stamp => new Date(stamp).toISOString().slice(0, 10);
+  stops.value = [
+    ['Willow Bend Print Shop', '12 Willow Lane', 'Tue–Sat 10–5', 'https://example.org/print', iso(today)],
+    ['Copper Kettle Lunchroom', '38 Mill Street', '', 'https://example.org/lunch', iso(today)],
+    ['Prairie Switch Depot', '7 Depot Road', 'Sat–Sun 11–4', 'https://example.org/depot', iso(today - 91 * day)]
+  ].map(row => row.join('\t')).join('\n');
+  byId('heading').textContent = 'Fictional sample itinerary';
+  check();
+});
+</script>
+</body>
+</html>
